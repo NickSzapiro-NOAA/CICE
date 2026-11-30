@@ -198,7 +198,7 @@ The mean tracer value in sea ice is
 Thus, volume content variables are extensive, while the tracers themselves are intensive.
 
 Surface quantities
-~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Surface quantities such as temperature are intensive and treated similarly to volume tracers, with integrals taken over
 the desired surface area rather than the volume.  For example,
@@ -229,7 +229,7 @@ later divided by the accumulated ice area fraction (or volume) in CICE.
 
 
 Tracer hierarchies
-~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~
 
 For tracers that are carried on other tracers, such as melt ponds, averages over different areas of a given cell differ in the denominator.
 For melt ponds not carried on the level-ice area, for example, the average pond depths over the grid cell area, the ice area, and the ponded
@@ -331,8 +331,7 @@ Timing any section of code, or multiple sections, consists of defining
 the timer and then wrapping the code with start and stop commands for
 that timer. Printing of the timer output is done simultaneously for all
 timers. To add a timer, first declare it (`timer\_[tmr]`) at the top of
-**ice\_timers.F90** (we recommend doing this in both the **mpi/** and
-**serial/** directories), then add a call to *get\_ice\_timer* in the
+**ice\_timers.F90**, then add a call to *get\_ice\_timer* in the
 subroutine *init\_ice\_timers*. In the module containing the code to be
 timed, `call ice\_timer\_start`(`timer\_[tmr]`) at the beginning of the
 section to be timed, and a similar call to `ice\_timer\_stop` at the end.

@@ -31,6 +31,7 @@
       implicit none
       private
       public :: init_transport, transport_remap, transport_upwind
+      public :: state_to_tracers, tracers_to_state  ! public for transportchk unit test
 
       character (len=char_len), public ::     &
          advection   ! type of advection scheme used
@@ -78,7 +79,6 @@
       use ice_state, only: trcr_depend
       use ice_timers, only: ice_timer_start, ice_timer_stop, timer_advect
       use ice_transport_remap, only: init_remap
-      use ice_grid, only: grid_ice
 
       integer (kind=int_kind) ::       &
          k, nt, nt1     ! tracer indices
@@ -258,7 +258,8 @@
       use ice_domain_size, only: ncat, max_blocks
       use ice_blocks, only: nx_block, ny_block, block, get_block, nghost
       use ice_state, only: aice0, aicen, vicen, vsnon, trcrn, &
-          uvel, vvel, bound_state, uvelE, vvelN
+          uvel, vvel, uvelE, vvelN
+      use ice_bound_state, only: bound_state
       use ice_grid, only: tarea, grid_ice
       use ice_calendar, only: istep1
       use ice_timers, only: ice_timer_start, ice_timer_stop, &
@@ -706,13 +707,15 @@
 
       subroutine transport_upwind (dt)
 
-      use ice_boundary, only: ice_HaloUpdate
-      use ice_blocks, only: nx_block, ny_block, block, get_block, nx_block, ny_block
-      use ice_domain, only: blocks_ice, halo_info, nblocks
+      use ice_boundary, only: ice_HaloUpdate, ice_HaloExtrapolate
+      use ice_blocks, only: nx_block, ny_block, block, get_block, nx_block, ny_block, &
+          ew_boundary_type, ns_boundary_type
+      use ice_domain, only: blocks_ice, halo_info, nblocks, distrb_info
       use ice_domain_size, only: ncat, max_blocks
       use ice_state, only: aice0, aicen, vicen, vsnon, trcrn, &
-          uvel, vvel, trcr_depend, bound_state, trcr_base, &
+          uvel, vvel, trcr_depend, trcr_base, &
           n_trcr_strata, nt_strata, uvelE, vvelN
+      use ice_bound_state, only: bound_state
       use ice_flux, only: Tf
       use ice_grid, only: HTE, HTN, tarea, tmask, grid_ice
       use ice_timers, only: ice_timer_start, ice_timer_stop, &
@@ -775,6 +778,9 @@
          uee(:,:,:)=uvelE(:,:,:)
          vnn(:,:,:)=vvelN(:,:,:)
       else
+         uee(:,:,:) = c0
+         vnn(:,:,:) = c0
+
          !$OMP PARALLEL DO PRIVATE(iblk,i,j,ilo,ihi,jlo,jhi,this_block) SCHEDULE(runtime)
          do iblk = 1, nblocks
             this_block = get_block(blocks_ice(iblk),iblk)
@@ -793,6 +799,10 @@
          !$OMP END PARALLEL DO
 
          call ice_timer_start(timer_bound)
+         call ice_HaloExtrapolate(uee, distrb_info, &
+                                  ew_boundary_type, ns_boundary_type)
+         call ice_HaloExtrapolate(vnn, distrb_info, &
+                                  ew_boundary_type, ns_boundary_type)
          call ice_HaloUpdate (uee,             halo_info,     &
                               field_loc_Eface, field_type_vector)
          call ice_HaloUpdate (vnn,             halo_info,     &
@@ -1071,6 +1081,11 @@
                icells = icells + 1
                indxi(icells) = i
                indxj(icells) = j
+            else
+               ! set to zero if no ice left in cell
+               aicen(i,j,n) = c0
+               vicen(i,j,n) = c0
+               vsnon(i,j,n) = c0
             endif
          enddo
          enddo

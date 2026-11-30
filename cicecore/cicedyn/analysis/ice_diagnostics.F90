@@ -207,11 +207,11 @@
          work1, work2      ! temporary
 
       real (kind=dbl_kind), parameter :: &
-         maxval_spval = -0.9_dbl_kind*HUGE(0.0_dbl_kind)  ! spval to detect
+         maxval_spval = -0.9_dbl_kind*1.0e36_dbl_kind  ! spval to detect
                  ! undefined values returned from global_maxval.  if global_maxval
                  ! is applied to a region that does not exist (for instance
                  ! southern hemisphere in box cases), global_maxval
-                 ! returns -HUGE which we want to avoid writing.  The
+                 ! returns -1.0e36 which we want to avoid writing.  The
                  ! return value is checked against maxval_spval before writing.
 
       character(len=*), parameter :: subname = '(runtime_diags)'
@@ -1742,7 +1742,7 @@
          ! if debug point is messed up, abort
          if (debug_model_i < 0 .or. debug_model_j < 0 .or. &
              debug_model_iblk < 0 .or. debug_model_task < 0) then
-            call abort_ice (subname//'ERROR: debug_model_[i,j,iblk,mytask] not set correctly')
+            call abort_ice (subname//' ERROR: debug_model_[i,j,iblk,mytask] not set correctly')
          endif
 
          ! write out debug info
@@ -1805,8 +1805,9 @@
            rad_to_deg_out=rad_to_deg, puny_out=puny, rhoi_out=rhoi, lfresh_out=lfresh, &
            rhos_out=rhos, cp_ice_out=cp_ice)
       call icepack_warnings_flush(nu_diag)
-      if (icepack_warnings_aborted()) call abort_ice(error_message=subname, &
-         file=__FILE__, line=__LINE__)
+      ! icepack_warnings_aborted() is deliberately not checked here, so that
+      ! print_state can write diagnostics (e.g. for several points) after
+      ! icepack has aborted.
 
       this_block = get_block(blocks_ice(iblk),iblk)
 
@@ -1951,8 +1952,6 @@
 
       use ice_blocks, only: block, get_block
       use ice_domain, only: blocks_ice
-      use ice_grid, only: TLAT, TLON
-      use ice_state, only: aice
 
       integer (kind=int_kind), intent(in) :: &
          istop, jstop, & ! indices of grid cell where model aborts
@@ -1962,17 +1961,10 @@
 
       ! local variables
 
-      real (kind=dbl_kind) :: rad_to_deg
-
       type (block) :: &
          this_block      ! block information for current block
 
       character(len=*), parameter :: subname = '(diagnostic_abort)'
-
-      call icepack_query_parameters(rad_to_deg_out=rad_to_deg)
-      call icepack_warnings_flush(nu_diag)
-      if (icepack_warnings_aborted()) call abort_ice(error_message=subname, &
-         file=__FILE__, line=__LINE__)
 
       this_block = get_block(blocks_ice(iblk),iblk)
 
@@ -1985,7 +1977,7 @@
          write (nu_diag,*) subname,' Global block:', this_block%block_id
       endif
       call flush_fileunit(nu_diag)
-      call abort_ice (subname//'ERROR: '//trim(stop_label))
+      call abort_ice (subname//' ERROR: '//trim(stop_label))
 
       end subroutine diagnostic_abort
 

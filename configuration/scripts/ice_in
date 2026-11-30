@@ -158,6 +158,7 @@
     kdyn            = 1
     ndte            = 240
     revised_evp     = .false.
+    free_drift_approx = .true.
     evp_algorithm   = 'standard_2d'
     brlx            = 300.0
     arlx            = 300.0
@@ -288,8 +289,13 @@
     nfreq           = 25
     restart_coszen  = .false.
     restore_ice     = .false.
+    restore_flds    = 'none'
+    restore_data    = 'unknown'
+    restore_mask    = 'unknown'
+    restore_width   = 0
+    restore_timescale = 0.
     restore_ocn     = .false.
-    trestore        =  90
+    trestore        =  90.
     precip_units    = 'mm_per_month'
     default_season  = 'winter'
     atm_data_type   = 'ncar'
@@ -318,6 +324,7 @@
     ny_global         = 116
     block_size_x      = 25
     block_size_y      = 29
+    nghost            = 1
     max_blocks        = -1
     processor_shape   = 'slenderX2'
     distribution_type = 'cartesian'
@@ -325,6 +332,7 @@
     distribution_wght_file = 'unknown'
     ew_boundary_type  = 'cyclic'
     ns_boundary_type  = 'open'
+    set_boundary_flds = 'none'
     maskhalo_dyn      = .false.
     maskhalo_remap    = .false.
     maskhalo_bound    = .false.
@@ -342,7 +350,6 @@
     dEdd_algae      = .false.
     solve_zbgc      = .false.
     bgc_flux_type   = 'Jin2006'
-    restore_bgc     = .false.
     restart_bgc     = .false.
     scale_bgc       = .false.
     tr_bgc_Nit      = .false.

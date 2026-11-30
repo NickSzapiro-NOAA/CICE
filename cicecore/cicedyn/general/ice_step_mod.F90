@@ -22,6 +22,7 @@
       use ice_domain_size, only: max_blocks
       use ice_exit, only: abort_ice
       use ice_fileunits, only: nu_diag
+      use ice_diagnostics, only: diagnostic_abort
       use icepack_intfc, only: icepack_warnings_flush, icepack_warnings_aborted
       use icepack_intfc, only: icepack_prep_radiation
       use icepack_intfc, only: icepack_step_therm1
@@ -139,7 +140,6 @@
 
       subroutine prep_radiation (iblk)
 
-      use ice_domain_size, only: ncat, nilyr, nslyr
       use ice_flux, only: scale_factor, swvdr, swvdf, swidr, swidf, &
           alvdr_ai, alvdf_ai, alidr_ai, alidf_ai, &
           alvdr_init, alvdf_init, alidr_init, alidf_init
@@ -202,6 +202,11 @@
                         fswthrun_idf = fswthrun_idf(i,j,  :,iblk), &
                         fswpenln = fswpenln(i,j,:,:,iblk), &
                         Sswabsn  = Sswabsn (i,j,:,:,iblk), Iswabsn  = Iswabsn (i,j,:,:,iblk))
+
+            ! uncomment to print the location and ice state of the failing grid cell
+            ! if (icepack_warnings_aborted()) then
+            !    call diagnostic_abort(i, j, iblk, subname//' icepack_prep_radiation aborted')
+            ! endif
 
          enddo               ! i
          enddo               ! j
@@ -620,6 +625,11 @@
             enddo
          endif ! tr_aero
 
+         if (icepack_warnings_aborted()) then
+            ! print location (global i/j, lat/lon) and ice state and abort
+            call diagnostic_abort(i, j, iblk, subname//' icepack_step_therm1 aborted')
+         endif
+
       enddo ! i
       enddo ! j
 
@@ -640,10 +650,9 @@
 
       use ice_arrays_column, only: hin_max, ocean_bio, wave_sig_ht, &
           wave_spectrum, wavefreq, dwavefreq, &
-          first_ice, bgrid, cgrid, igrid, &
+          first_ice, &
           d_afsd_latg, d_afsd_newi, d_afsd_latm, d_afsd_weld
       use ice_calendar, only: yday
-      use ice_domain_size, only: ncat, nilyr, nslyr, nblyr, nfsd
       use ice_flux, only: fresh, frain, fpond, frzmlt, frazil, frz_onset, &
           fsalt, Tf, sss, salinz, fhocn, rsiden, wlat, &
           meltl, frazil_diag, dpnd_melt
@@ -762,8 +771,13 @@
                       dpnd_melt   = dpnd_melt  (i,j,  iblk))
          endif ! tmask
 
-      enddo                     ! i
-      enddo                     ! j
+         if (icepack_warnings_aborted()) then
+            ! print location (global i/j, lat/lon) and ice state and abort
+            call diagnostic_abort(i, j, iblk, subname//' icepack_step_therm2 aborted')
+         endif
+
+      enddo ! i
+      enddo ! j
 
       call icepack_warnings_flush(nu_diag)
       if (icepack_warnings_aborted()) call abort_ice(error_message=subname, &
@@ -779,11 +793,11 @@
 
       subroutine update_state (dt, daidt, dvidt, dvsdt, dagedt, offset)
 
-      use ice_domain_size, only: ncat
 !     use ice_grid, only: tmask
       use ice_state, only: aicen, trcrn, vicen, vsnon, &
                            aice,  trcr,  vice,  vsno, aice0, trcr_depend, &
-                           bound_state, trcr_base, nt_strata, n_trcr_strata
+                           trcr_base, nt_strata, n_trcr_strata
+      use ice_bound_state, only: bound_state
       use ice_flux,  only: Tf
       use ice_timers, only: ice_timer_start, ice_timer_stop, timer_bound, timer_updstate
 
@@ -897,7 +911,7 @@
 
       use ice_arrays_column, only: wave_spectrum, wave_sig_ht, &
           d_afsd_wave, wavefreq, dwavefreq
-      use ice_domain_size, only: ncat, nfsd, nfreq
+      use ice_domain_size, only: nfreq
       use ice_state, only: trcrn, aicen, aice, vice
       use ice_timers, only: ice_timer_start, ice_timer_stop, timer_column, &
           timer_fsd
@@ -946,10 +960,18 @@
                                            trcrn       = trcrn          (i,j,:,:,iblk), &
                                            d_afsd_wave = d_afsd_wave    (i,j,:,  iblk), &
                                            wave_height = wave_sig_ht    (i,j,    iblk))
+            ! uncomment to print the location and ice state of the failing grid cell
+            ! if (icepack_warnings_aborted()) then
+            !    call diagnostic_abort(i, j, iblk, subname//' icepack_step_wavefracture aborted')
+            ! endif
          end do ! i
          end do ! j
       end do    ! iblk
       !$OMP END PARALLEL DO
+
+      call icepack_warnings_flush(nu_diag)
+      if (icepack_warnings_aborted()) call abort_ice(error_message=subname, &
+         file=__FILE__, line=__LINE__)
 
       call ice_timer_stop(timer_fsd)
       call ice_timer_stop(timer_column)
@@ -973,9 +995,10 @@
       use ice_dyn_vp, only: implicit_solver
       use ice_dyn_shared, only: kdyn
       use ice_flux, only: strocnxU, strocnyU, strocnxT_iavg, strocnyT_iavg
+      use ice_flux, only: strocnxE, strocnyN
       use ice_flux, only: init_history_dyn
-      use ice_grid, only: grid_average_X2Y
-      use ice_state, only: aiU
+      use ice_grid, only: grid_average_X2Y, grid_ice
+      use ice_state, only: aiU, aiN, aiE
       use ice_transport_driver, only: advection, transport_upwind, transport_remap
 
       real (kind=dbl_kind), intent(in) :: &
@@ -995,7 +1018,15 @@
          work1, &     ! temporary
          work2        ! temporary
 
+      real (kind=dbl_kind) :: &
+         puny               ! a very small number
+
       character(len=*), parameter :: subname = '(step_dyn_horiz)'
+
+      call icepack_query_parameters(puny_out=puny)
+      call icepack_warnings_flush(nu_diag)
+      if (icepack_warnings_aborted()) call abort_ice(error_message=subname, &
+          file=__FILE__, line=__LINE__)
 
       call init_history_dyn     ! initialize dynamic history variables
 
@@ -1011,33 +1042,63 @@
       ! Compute strocnxT_iavg, strocnyT_iavg for thermo and coupling
       !-----------------------------------------------------------------
 
-      ! strocn computed on U, N, E as needed. Map strocn U divided by aiU to T
-      ! conservation requires aiU be divided before averaging
+      ! strocn computed on U, N, E as needed. Map strocn divided by ice area to T
+      ! conservation requires ice area be divided before averaging
+      ! B grid: use strocn U divided by aiU
+      ! C/CD grid: use strocnx E divided by aiE and strocny N divided by aiN.
       work1 = c0
       work2 = c0
-      !$OMP PARALLEL DO PRIVATE(iblk,i,j,ilo,ihi,jlo,jhi,this_block)
-      do iblk = 1, nblocks
-         this_block = get_block(blocks_ice(iblk), iblk)
-         ilo = this_block%ilo
-         ihi = this_block%ihi
-         jlo = this_block%jlo
-         jhi = this_block%jhi
-         do j = jlo, jhi
-         do i = ilo, ihi
-            if (aiU(i,j,iblk) /= c0) then
-               work1(i,j,iblk) = strocnxU(i,j,iblk)/aiU(i,j,iblk)
-               work2(i,j,iblk) = strocnyU(i,j,iblk)/aiU(i,j,iblk)
-            endif
-        enddo
-        enddo
-      enddo
-      !$OMP END PARALLEL DO
-      call ice_HaloUpdate (work1,              halo_info, &
-                           field_loc_NEcorner, field_type_vector)
-      call ice_HaloUpdate (work2,              halo_info, &
-                           field_loc_NEcorner, field_type_vector)
-      call grid_average_X2Y('F', work1, 'U', strocnxT_iavg, 'T')    ! shift
-      call grid_average_X2Y('F', work2, 'U', strocnyT_iavg, 'T')
+      if (grid_ice == 'C' .or. grid_ice == 'CD') then
+         !$OMP PARALLEL DO PRIVATE(iblk,i,j,ilo,ihi,jlo,jhi,this_block)
+         do iblk = 1, nblocks
+            this_block = get_block(blocks_ice(iblk), iblk)
+            ilo = this_block%ilo
+            ihi = this_block%ihi
+            jlo = this_block%jlo
+            jhi = this_block%jhi
+            do j = jlo, jhi
+            do i = ilo, ihi
+               if (aiE(i,j,iblk) > puny) then
+                  work1(i,j,iblk) = strocnxE(i,j,iblk)/aiE(i,j,iblk)
+               endif
+               if (aiN(i,j,iblk) > puny) then
+                  work2(i,j,iblk) = strocnyN(i,j,iblk)/aiN(i,j,iblk)
+               endif
+            enddo
+            enddo
+         enddo
+         !$OMP END PARALLEL DO
+         call ice_HaloUpdate (work1,           halo_info, &
+                              field_loc_Eface, field_type_vector)
+         call ice_HaloUpdate (work2,           halo_info, &
+                              field_loc_Nface, field_type_vector)
+         call grid_average_X2Y('F', work1, 'E', strocnxT_iavg, 'T')    ! shift
+         call grid_average_X2Y('F', work2, 'N', strocnyT_iavg, 'T')
+      else
+         !$OMP PARALLEL DO PRIVATE(iblk,i,j,ilo,ihi,jlo,jhi,this_block)
+         do iblk = 1, nblocks
+            this_block = get_block(blocks_ice(iblk), iblk)
+            ilo = this_block%ilo
+            ihi = this_block%ihi
+            jlo = this_block%jlo
+            jhi = this_block%jhi
+            do j = jlo, jhi
+            do i = ilo, ihi
+               if (aiU(i,j,iblk) > puny) then
+                  work1(i,j,iblk) = strocnxU(i,j,iblk)/aiU(i,j,iblk)
+                  work2(i,j,iblk) = strocnyU(i,j,iblk)/aiU(i,j,iblk)
+               endif
+            enddo
+            enddo
+         enddo
+         !$OMP END PARALLEL DO
+         call ice_HaloUpdate (work1,              halo_info, &
+                              field_loc_NEcorner, field_type_vector)
+         call ice_HaloUpdate (work2,              halo_info, &
+                              field_loc_NEcorner, field_type_vector)
+         call grid_average_X2Y('F', work1, 'U', strocnxT_iavg, 'T')    ! shift
+         call grid_average_X2Y('F', work2, 'U', strocnyT_iavg, 'T')
+      endif
 
       !-----------------------------------------------------------------
       ! Horizontal ice transport
@@ -1061,7 +1122,7 @@
       subroutine step_dyn_ridge (dt, ndtd, iblk)
 
       use ice_arrays_column, only: hin_max, first_ice
-      use ice_domain_size, only: ncat, nilyr, nslyr, n_aero, nblyr
+      use ice_domain_size, only: ncat
       use ice_flux, only: &
           rdg_conv, rdg_shear, dardg1dt, dardg2dt, &
           dvirdgdt, opening, fpond, fresh, fhocn, dpnd_ridge, &
@@ -1161,6 +1222,11 @@
                          dpnd_ridge=dpnd_ridge(i,j,  iblk))
          endif ! tmask
 
+         ! uncomment to print the location and ice state of the failing grid cell
+         ! if (icepack_warnings_aborted()) then
+         !    call diagnostic_abort(i, j, iblk, subname//' icepack_step_ridge aborted')
+         ! endif
+
       enddo ! i
       enddo ! j
 
@@ -1183,7 +1249,7 @@
       subroutine step_snow (dt, iblk)
 
       use ice_calendar, only: nstreams
-      use ice_domain_size, only: ncat, nslyr, nilyr
+      use ice_domain_size, only: nslyr
       use ice_flux, only: snwcnt, wind, fresh, fhocn, fsloss, fsnow
       use ice_state, only: trcrn, vsno, vsnon, vicen, aicen, aice
       use icepack_intfc, only: icepack_step_snow
@@ -1264,8 +1330,18 @@
                      fhocn  = fhocn   (i,j,iblk),        &
                      fsloss = fsloss  (i,j,iblk),        &
                      fsnow  = fsnow   (i,j,iblk))
-      enddo
-      enddo
+
+         ! uncomment to print the location and ice state of the failing grid cell
+         ! if (icepack_warnings_aborted()) then
+         !    call diagnostic_abort(i, j, iblk, subname//' icepack_step_snow aborted')
+         ! endif
+
+      enddo ! i
+      enddo ! j
+
+      call icepack_warnings_flush(nu_diag)
+      if (icepack_warnings_aborted()) call abort_ice(error_message=subname, &
+         file=__FILE__, line=__LINE__)
 
       ! increment counter for history averaging
       do j = jlo, jhi
@@ -1295,10 +1371,9 @@
           fswthrun, fswthrun_vdr, fswthrun_vdf, fswthrun_idr, fswthrun_idf, &
           fswthrun_uvrdr, fswthrun_uvrdf, fswthrun_pardr, fswthrun_pardf,   &
           albicen, albsnon, albpndn, &
-          alvdrn, alidrn, alvdfn, alidfn, apeffn, trcrn_sw, snowfracn, &
-          swgrid, igrid
+          alvdrn, alidrn, alvdfn, alidfn, apeffn, trcrn_sw, snowfracn
       use ice_calendar, only: calendar_type, days_per_year, nextsw_cday, yday, msec
-      use ice_domain_size, only: ncat, n_aero, nilyr, nslyr, n_zaero, n_algae, nblyr
+      use ice_domain_size, only: ncat, n_aero, nslyr, n_zaero, n_algae, nblyr
       use ice_flux, only: swvdr, swvdf, swidr, swidf, coszen, fsnow, &
           swuvrdr, swuvrdf, swpardr, swpardf
       use ice_grid, only: TLAT, TLON, tmask, opmask
@@ -1457,6 +1532,11 @@
            enddo
          endif
 
+         ! uncomment to print the location and ice state of the failing grid cell
+         ! if (icepack_warnings_aborted()) then
+         !    call diagnostic_abort(i, j, iblk, subname//' icepack_step_radiation aborted')
+         ! endif
+
       enddo ! i
       enddo ! j
 
@@ -1500,9 +1580,6 @@
       ! local variables
 
       real (kind=dbl_kind) :: albocn
-
-      real (kind=dbl_kind), parameter :: &
-         frzmlt_max = c1000   ! max magnitude of frzmlt (W/m^2)
 
       integer (kind=int_kind) :: &
          i, j           , & ! horizontal indices
@@ -1583,6 +1660,11 @@
                          shcoef  = shcoef     (i,j),      &
                          Cdn_atm = Cdn_atm    (i,j,iblk), &
                          Cdn_atm_ratio_n = Cdn_atm_ratio(i,j,iblk))
+
+            ! uncomment to print the location and ice state of the failing grid cell
+            ! if (icepack_warnings_aborted()) then
+            !    call diagnostic_abort(i, j, iblk, subname//' icepack_atm_boundary aborted')
+            ! endif
          enddo ! ij
 
          call icepack_warnings_flush(nu_diag)
@@ -1620,6 +1702,11 @@
                                       fswthru  =fswthru  (i,j,iblk), hmix  =hmix  (i,j,iblk), &
                                       Tf       =Tf       (i,j,iblk), qdp   =qdp   (i,j,iblk), &
                                       frzmlt   =frzmlt   (i,j,iblk), dt    =dt)
+
+         ! uncomment to print the location and ice state of the failing grid cell
+         ! if (icepack_warnings_aborted()) then
+         !    call diagnostic_abort(i, j, iblk, subname//' icepack_ocn_mixed_layer aborted')
+         ! endif
       enddo                    ! ij
 
       call icepack_warnings_flush(nu_diag)
@@ -1638,10 +1725,8 @@
                            fbio_snoice, fbio_atmice, ocean_bio,  &
                            first_ice, fswpenln, bphi, bTiz, ice_bio_net,  &
                            snow_bio_net, fswthrun, &
-                           ocean_bio_all, sice_rho, &
-                           bgrid, igrid, icgrid, cgrid
-      use ice_domain_size, only: nblyr, nilyr, nslyr, n_algae, n_zaero, ncat, &
-                                 n_doc, n_dic,  n_don, n_fed, n_fep
+                           ocean_bio_all
+      use ice_domain_size, only: n_zaero
       use ice_flux, only: meltbn, melttn, congeln, snoicen, &
                           sst, sss, Tf, fsnow, meltsn
       use ice_flux_bgc, only: hin_old, flux_bio, flux_bio_atm, faero_atm, &
@@ -1766,6 +1851,11 @@
                               aice0        = aice0       (i,j,          iblk), &
                               trcrn        = trcrn       (i,j,:,:,      iblk), &
                               vsnon_init   = vsnon_init  (i,j,:,        iblk))
+
+         ! uncomment to print the location and ice state of the failing grid cell
+         ! if (icepack_warnings_aborted()) then
+         !    call diagnostic_abort(i, j, iblk, subname//' icepack_biogeochemistry aborted')
+         ! endif
 
       enddo               ! i
       enddo               ! j
